@@ -760,15 +760,19 @@ def check_format_input_obj(
 ) -> list:
     """
     Returns a flat list of all wanted objects in input.
+
     Parameters
     ----------
-    input: can be
+    inp: can be
         - objects
     allow: str
         Specify which object types are wanted, separate by +,
         e.g. sensors+collections+sources
     recursive: bool
         Flatten Collection objects
+    typechecks: bool
+        Raise MagpylibBadUserInput if an object is not a source, sensor or
+        Collection
     """
     from magpylib._src.obj_classes.class_BaseExcitations import BaseSource  # noqa: PLC0415
     from magpylib._src.obj_classes.class_Collection import Collection  # noqa: PLC0415
