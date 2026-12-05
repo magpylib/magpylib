@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Python 3.15 is supported and tested
+  ([#1112](https://github.com/magpylib/magpylib/pull/1112)).
+
 ### Changed
 
 - Small field computations are up to 1.3x faster: unrotated sources no longer
