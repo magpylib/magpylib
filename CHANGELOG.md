@@ -4,6 +4,8 @@
 
 ### Added
 
+- Python 3.15 is supported and tested
+  ([#1112](https://github.com/magpylib/magpylib/pull/1112)).
 - The functions of `magpylib.core` and `magpylib.func` follow the Python array
   API standard: with JAX or PyTorch arrays as input they compute in that library
   and return its arrays, so that fields can be differentiated. Precision follows
