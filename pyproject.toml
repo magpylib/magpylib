@@ -40,6 +40,7 @@ dependencies = [
     "plotly>=5.16",
     "array-api-compat>=1.12",
     "array-api-extra>=0.8",
+    "equinox>=0.13.8",
 ]
 
 [project.urls]

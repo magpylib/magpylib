@@ -4,6 +4,7 @@
 # pylint: disable=cyclic-import
 # import numbers
 
+import os
 import reprlib
 import sys
 import warnings
@@ -525,3 +526,15 @@ def style_temp_edit(*objs, styles_temp=None):
 def is_array_like(inp):
     """Return boolean on whether input is an array, list or tuple"""
     return isinstance(inp, list | tuple | np.ndarray)
+
+
+def check_scipy_array_api_enabled():
+    """Raise if SciPy does not take the arrays of other libraries than NumPy"""
+    # SciPy reads the variable once, when it is imported, and takes any value
+    if not os.environ.get("SCIPY_ARRAY_API"):
+        msg = (
+            "Input arrays of other libraries than NumPy need the array API "
+            "support of SciPy: set the environment variable SCIPY_ARRAY_API=1 "
+            "before SciPy is imported."
+        )
+        raise RuntimeError(msg)

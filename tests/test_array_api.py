@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.spatial.transform import Rotation
 
 import magpylib as magpy
 from magpylib._src.array_api_utils import cross, dot, padded_size
@@ -364,8 +365,62 @@ def test_torch_trace_keeps_branches():
     """torch.jit.trace records the operations of its example input. A branch
     that this input does not need is still recorded, for other input."""
     torch = pytest.importorskip("torch")
+    if not hasattr(torch.jit, "trace"):
+        pytest.skip("torch 2.16 removed torch.jit.trace")
     observers = torch.tensor([(0.3, 0.2, 0.4), (1.0, 2.0, 3.0)], dtype=torch.float64)
     moments = torch.tensor([(1.0, 0.0, -3.0)] * 2, dtype=torch.float64)
     traced = torch.jit.trace(magpy.core.dipole_Hfield, (observers, moments))
     at_origin = traced(torch.zeros_like(observers), moments)
     np.testing.assert_array_equal(at_origin, [(np.inf, 0.0, -np.inf)] * 2)
+
+
+ROTATION = Rotation.from_rotvec([(0.1, 0.2, 0.3), (-0.5, 0.4, 0.0)])
+POINTS = np.array([(1.0, 2.0, 3.0), (-2.0, 0.5, 1.5)])
+
+
+def _rotated_field(observers):
+    return magpy.func.cuboid_field(
+        "B", observers, (1.0, 2.0, 3.0), (0.1, 0.2, 0.3), orientations=ROTATION
+    )
+
+
+# torch compiles its forward mode rules with the deprecated torch.jit.script
+@pytest.mark.filterwarnings("ignore:`torch.jit.script` is deprecated:FutureWarning")
+def test_backend_rotated_source(xp):
+    """A rotated source gives the NumPy field and the Jacobian of the field,
+    with SciPy's Rotation on the arrays of the library."""
+    observers = xp.asarray(POINTS)
+    expected = _rotated_field(POINTS)
+    np.testing.assert_allclose(
+        np.asarray(_rotated_field(observers)), expected, rtol=1e-12
+    )
+
+    if xp.__name__ == "array_api_strict":
+        return
+    jac = (
+        xp.func.jacfwd if xp.__name__ == "torch" else pytest.importorskip("jax").jacrev
+    )
+    jacobian = np.asarray(jac(_rotated_field)(observers))  # shape (2, 3, 2, 3)
+    for row, axis in np.ndindex(2, 3):
+        step = np.zeros((2, 3))
+        step[row, axis] = 1e-6
+        slope = (_rotated_field(POINTS + step) - _rotated_field(POINTS - step)) / 2e-6
+        np.testing.assert_allclose(jacobian[:, :, row, axis], slope, atol=1e-9)
+
+
+@pytest.mark.xfail(strict=True, reason="SciPy's Rotation.apply under jax.jacfwd")
+def test_jax_jacfwd_rotated_source():
+    """Known limit: jax.jacfwd fails in SciPy's Rotation.apply, seen with
+    SciPy 1.17.1 and 1.18.1 (jacrev, grad, jvp and jit work). Unrotated
+    sources are not affected."""
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    jax.jacfwd(_rotated_field)(jax.numpy.asarray(POINTS))
+
+
+def test_backend_needs_scipy_array_api(xp, monkeypatch):
+    """Without SciPy's switch, arrays of other libraries are refused."""
+    monkeypatch.delenv("SCIPY_ARRAY_API")
+    with pytest.raises(RuntimeError, match="SCIPY_ARRAY_API=1"):
+        magpy.func.dipole_field("B", xp.asarray(POINTS), (1.0, 0.0, 0.0))
+    magpy.func.dipole_field("B", POINTS, (1.0, 0.0, 0.0))  # NumPy needs none

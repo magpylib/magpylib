@@ -11,8 +11,13 @@
   needs SciPy's incomplete elliptic integrals and takes NumPy input only.
   `array-api-compat` and `array-api-extra` are new dependencies. The tests also
   run on `array-api-strict`, which has nothing beyond the standard.
+- For input arrays of other libraries than NumPy the functions of
+  `magpylib.func` need the environment variable `SCIPY_ARRAY_API=1`, set before
+  SciPy is imported, and raise without it: they rotate with SciPy's `Rotation`
+  in the library of the input.
 - With JAX arrays the functions of `magpylib.core` and `magpylib.func` can be
-  transformed by the user with `jax.jit`, `jax.grad` and `jax.vmap`.
+  transformed by the user with `jax.jit`, `jax.grad` and `jax.vmap`. For rotated
+  sources `jax.jacfwd` fails in SciPy's `Rotation`, `jax.jacrev` works.
 - JAX compiles every operation once per array shape, so each new number of
   instances used to cost a compilation of the whole computation. The inputs are
   now padded to one of four sizes per power of two, at most a quarter more

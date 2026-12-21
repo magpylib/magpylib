@@ -13,10 +13,10 @@ from array_api_compat import (
 from scipy.spatial.transform import Rotation as R
 
 from magpylib._src.array_api_utils import (
+    array_namespace,
     cut_rows,
     input_namespace,
     pad_rows,
-    rotate,
     xp_promote,
 )
 from magpylib._src.fields import chunks
@@ -30,7 +30,7 @@ from magpylib._src.fields.field_BH_polyline import _BHJM_current_polyline
 from magpylib._src.fields.field_BH_sphere import _BHJM_magnet_sphere
 from magpylib._src.fields.field_BH_tetrahedron import _BHJM_magnet_tetrahedron
 from magpylib._src.fields.field_BH_triangle import _BHJM_triangle
-from magpylib._src.utility import has_parameter
+from magpylib._src.utility import check_scipy_array_api_enabled, has_parameter
 
 _IDENTITY = np.eye(3)
 _UNIT_QUAT = np.array([0, 0, 0, 1.0])  # scalar last, as scipy
@@ -791,6 +791,8 @@ def _getBH_func(field_func, field, params, squeeze, shapes=None, kernel_rows=1):
 
     # Transform Rotation to Quat
     params["orientation"] = params["orientation"].as_quat()
+    # unrotated sources, the common case, skip the rotation (#1089)
+    unrotated = bool(np.all(np.asarray(params["orientation"]) == _UNIT_QUAT))
 
     # Transform all inputs to arrays: lists and scalars to ndarray, and all
     # to the namespace of the arrays that are not NumPy, if there are any
@@ -812,6 +814,7 @@ def _getBH_func(field_func, field, params, squeeze, shapes=None, kernel_rows=1):
             raise ValueError(msg) from err
 
     if not is_numpy_namespace(xp):
+        check_scipy_array_api_enabled()  # for the Rotation of the orientation
         arrays = [val for val in params.values() if not isinstance(val, np.ndarray)]
         # arrays[0] twice, as xp_promote returns a tuple for two arrays or more
         dtype = xp_promote(arrays[0], *arrays, xp=xp)[0].dtype
@@ -871,6 +874,8 @@ def _getBH_func(field_func, field, params, squeeze, shapes=None, kernel_rows=1):
     def compute(chunk):
         if is_jax_namespace(xp):
             kwargs = pad_rows(params, nmax, xp)
+            if unrotated:
+                kwargs["orientation"] = None
             out = _getBH_level1(field_func=field_func, field=field, **kwargs)
             BH[chunk] = cut_rows(out, nmax, xp)
             return
@@ -884,8 +889,8 @@ def _getBH_func(field_func, field, params, squeeze, shapes=None, kernel_rows=1):
             else xp.tile(val, (n,) + (1,) * (val.ndim - 1))
             for key, val in params.items()
         }
-        if is_numpy_namespace(xp) and np.all(kwargs["orientation"] == _UNIT_QUAT):
-            kwargs["orientation"] = None  # unrotated, skips the rotation (#1089)
+        if unrotated:
+            kwargs["orientation"] = None
         BH[chunk] = _getBH_level1(field_func=field_func, field=field, **kwargs)
 
     tasks = [(compute, chunk) for chunk in range(len(starts))]
@@ -897,13 +902,17 @@ def _getBH_func(field_func, field, params, squeeze, shapes=None, kernel_rows=1):
     return BH
 
 
-def _unrotated(vectors: np.ndarray) -> np.ndarray:
+def _unrotated(vectors):
     """``vectors`` rotated by the identity, without a Rotation (#1089): the
     identity's product gives what the rotation gives, -0.0 made 0.0 and an
     infinite component NaN in the others. That NaN warns on some platforms
     (0 * inf); scipy's rotation gives it silently."""
+    identity = _IDENTITY
+    if not isinstance(vectors, np.ndarray):
+        xp = array_namespace(vectors)
+        identity = xp.asarray(identity, dtype=vectors.dtype, device=device(vectors))
     with np.errstate(invalid="ignore"):
-        return vectors @ _IDENTITY
+        return vectors @ identity
 
 
 def _rotated(orientation, vectors, inverse=False):
@@ -911,9 +920,11 @@ def _rotated(orientation, vectors, inverse=False):
     (field_BH), or unit quaternions in the namespace of the vectors."""
     if orientation is None:
         return _unrotated(vectors)
-    if isinstance(orientation, R):
+    if not isinstance(orientation, R):
+        orientation = R.from_quat(orientation)
+    # 0 * inf, as in _unrotated: array_api_strict warns about it
+    with np.errstate(invalid="ignore"):
         return orientation.apply(vectors, inverse=inverse)
-    return rotate(orientation, vectors, inverse=inverse)
 
 
 def _getBH_level1(

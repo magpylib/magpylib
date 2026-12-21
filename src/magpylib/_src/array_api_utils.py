@@ -231,32 +231,3 @@ def jax_padded(out_axis=0):  # 0 or 1
         return wrapper
 
     return decorator
-
-
-def rotate(quat, vectors, *, inverse=False):
-    """Rotate vectors, shape (i, 3), by unit quaternions, shape (i, 4).
-
-    The quaternions are scalar-last, as given by SciPy's
-    ``Rotation.as_quat()``. SciPy's ``Rotation`` itself only handles other
-    array libraries when ``SCIPY_ARRAY_API=1`` is set before it is imported.
-    """
-    xp = array_namespace(quat, vectors)
-    x, y, z, w = xp.unstack(quat, axis=-1)
-    x2, y2, z2, w2 = x * x, y * y, z * z, w * w
-    xy, zw, xz, yw, yz, xw = x * y, z * w, x * z, y * w, y * z, x * w
-
-    # rotation matrices as in SciPy's Rotation.as_matrix, shape (i, 3, 3)
-    matrix = xp.stack(
-        (
-            xp.stack((x2 - y2 - z2 + w2, 2 * (xy - zw), 2 * (xz + yw)), axis=-1),
-            xp.stack((2 * (xy + zw), -x2 + y2 - z2 + w2, 2 * (yz - xw)), axis=-1),
-            xp.stack((2 * (xz - yw), 2 * (yz + xw), -x2 - y2 + z2 + w2), axis=-1),
-        ),
-        axis=-2,
-    )
-    if inverse:
-        matrix = xp.matrix_transpose(matrix)
-    # an infinite field component times a zero of the matrix is NaN, as with
-    # SciPy's Rotation, which does not warn about it
-    with np.errstate(invalid="ignore"):
-        return xp.matmul(matrix, vectors[..., xp.newaxis])[..., 0]

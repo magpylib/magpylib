@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import base64
+import os
 import re
 import warnings
+
+# SciPy reads this when it is imported: its Rotation then takes the arrays of
+# JAX, torch and array_api_strict, which the functional interface needs
+os.environ.setdefault("SCIPY_ARRAY_API", "1")
 
 import matplotlib as mpl
 
