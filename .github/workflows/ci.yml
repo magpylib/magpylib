@@ -58,7 +58,8 @@ jobs:
       fail-fast: false
       matrix:
         # Every supported Python on Linux; the oldest and the newest on Windows
-        # and macOS, as most scientific Python projects do.
+        # and macOS, as most scientific Python projects do. Keep in step with
+        # tool.uv.required-environments in pyproject.toml.
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
         runs-on: [ubuntu-latest]
         include:
