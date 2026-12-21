@@ -69,7 +69,7 @@ lint = [
   # reports, and that should land as a bump of these two lines, not as a red
   # check on every open PR. uv.lock is not committed, so nothing else holds them.
   "pylint ==4.1.4",
-  "astroid ==4.3.4",
+  "astroid ==4.4.1",
 ]
 
 docs = [
