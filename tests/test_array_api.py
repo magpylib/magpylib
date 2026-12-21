@@ -360,7 +360,7 @@ def test_dot_cross(xp):
     np.testing.assert_allclose(np.asarray(out[1]), cross(a, b), rtol=1e-14, atol=1e-16)
 
 
-@pytest.mark.filterwarnings("ignore:`torch.jit.trace` is deprecated:FutureWarning")
+@pytest.mark.filterwarnings("ignore:`torch.jit.trace` is:FutureWarning")
 def test_torch_trace_keeps_branches():
     """torch.jit.trace records the operations of its example input. A branch
     that this input does not need is still recorded, for other input."""
@@ -384,8 +384,9 @@ def _rotated_field(observers):
     )
 
 
-# torch compiles its forward mode rules with the deprecated torch.jit.script
-@pytest.mark.filterwarnings("ignore:`torch.jit.script` is deprecated:FutureWarning")
+# torch compiles its forward mode rules with the deprecated torch.jit.script,
+# which it calls unsupported from Python 3.14 on
+@pytest.mark.filterwarnings("ignore:`torch.jit.script` is:FutureWarning")
 def test_backend_rotated_source(xp):
     """A rotated source gives the NumPy field and the Jacobian of the field,
     with SciPy's Rotation on the arrays of the library."""
