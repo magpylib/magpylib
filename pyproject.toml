@@ -96,6 +96,26 @@ binder = [
 ]
 
 
+[tool.uv]
+# CI resolves afresh each run (uv.lock is not committed), so a release whose
+# wheels are still uploading failed its install: vtk 9.7.3 had none for Python
+# 3.15 on Linux for a day, nor for 3.11 on Windows for most of it. Resolve only
+# to releases with wheels for each job of the CI matrix (ci.yml), and keep the
+# two lists in step. One entry per Python: uv takes a platform without one as
+# served by a wheel for any Python.
+required-environments = [
+  "sys_platform == 'linux' and platform_machine == 'x86_64' and python_version == '3.11'",
+  "sys_platform == 'linux' and platform_machine == 'x86_64' and python_version == '3.12'",
+  "sys_platform == 'linux' and platform_machine == 'x86_64' and python_version == '3.13'",
+  "sys_platform == 'linux' and platform_machine == 'x86_64' and python_version == '3.14'",
+  "sys_platform == 'linux' and platform_machine == 'x86_64' and python_version == '3.15'",
+  "sys_platform == 'win32' and platform_machine == 'AMD64' and python_version == '3.11'",
+  "sys_platform == 'win32' and platform_machine == 'AMD64' and python_version == '3.15'",
+  "sys_platform == 'darwin' and platform_machine == 'arm64' and python_version == '3.11'",
+  "sys_platform == 'darwin' and platform_machine == 'arm64' and python_version == '3.15'",
+]
+
+
 [tool.hatch]
 version.source = "vcs"
 build.hooks.vcs.version-file = "src/magpylib/_version.py"
