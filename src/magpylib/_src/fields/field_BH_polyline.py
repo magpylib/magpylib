@@ -3,6 +3,7 @@
 # pylint: disable=too-many-positional-arguments
 
 import numpy as np
+from array_api_compat import device
 from scipy.constants import mu_0 as MU0
 
 from magpylib._src.array_api_utils import (
@@ -222,7 +223,9 @@ def _BHJM_current_polyline(
 
     # continue only with non-zero segments: the others are computed as a
     # unit segment along x, and return (0, 0, 0)
-    unit_x = xp.asarray([1.0, 0.0, 0.0], dtype=observers.dtype)
+    unit_x = xp.asarray(
+        [1.0, 0.0, 0.0], dtype=observers.dtype, device=device(observers)
+    )
     BHJM = xp.where(
         mask0,
         0.0,

@@ -7,6 +7,7 @@ import sys
 import array_api_compat
 import numpy as np
 from array_api_compat import (
+    device,
     is_array_api_obj,
     is_jax_namespace,
     is_numpy_namespace,
@@ -191,7 +192,7 @@ def pad_rows(arrays, n, xp):
             # compiling the padding once per size
             rows = np.asarray(val)
             last = np.broadcast_to(rows[-1:], (size - rows.shape[0], *rows.shape[1:]))
-            out[key] = xp.asarray(np.concatenate((rows, last)))
+            out[key] = xp.asarray(np.concatenate((rows, last)), device=device(val))
     return out
 
 
@@ -199,8 +200,8 @@ def cut_rows(array, n, xp, axis=0):
     """Cut the rows that ``pad_rows`` added from a result, with NumPy."""
     if array.shape[axis] == n:
         return array
-    array = np.asarray(array)
-    return xp.asarray(array[:n] if axis == 0 else array[:, :n])
+    rows = np.asarray(array)
+    return xp.asarray(rows[:n] if axis == 0 else rows[:, :n], device=device(array))
 
 
 def jax_padded(out_axis=0):  # 0 or 1

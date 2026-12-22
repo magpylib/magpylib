@@ -1,6 +1,7 @@
 """Homogeneously magnetized tetrahedron field implementation."""
 
 import numpy as np
+from array_api_compat import device
 from scipy.constants import mu_0 as MU0
 
 from magpylib._src.array_api_utils import array_namespace, xp_promote
@@ -44,10 +45,10 @@ def _point_inside(points: np.ndarray, vertices: np.ndarray, in_out: str) -> np.n
     n = points.shape[0]
 
     if in_out == "inside":
-        return xp.ones(n, dtype=xp.bool)
+        return xp.ones(n, dtype=xp.bool, device=device(points))
 
     if in_out == "outside":
-        return xp.zeros(n, dtype=xp.bool)
+        return xp.zeros(n, dtype=xp.bool, device=device(points))
 
     # coordinates of the points in the basis of the three edges from p0
     mat = xp.matrix_transpose(vertices[:, 1:, :] - vertices[:, :1, :])

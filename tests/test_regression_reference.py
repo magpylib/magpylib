@@ -1160,6 +1160,31 @@ def test_regression_backend(name, xp, reference):
         test_regression(name, reference | inputs)
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        n
+        for n in CASES
+        if n.startswith(("core/", "func/")) and "cylinder_segment" not in n
+    ],
+)
+def test_regression_device(name, reference):
+    """The result is on the device of the input arrays, the orientation's
+    included, as on a GPU. array_api_strict has other devices than its
+    default one and refuses to mix them, so a constant made without
+    ``device=`` fails here without a GPU."""
+    xp = pytest.importorskip("array_api_strict")
+    device1 = xp.Device("device1")
+    prefix = f"{name}|in|"
+    inputs = {
+        key.removeprefix(prefix): xp.asarray(val, device=device1)
+        for key, val in reference.items()
+        if key.startswith(prefix)
+    }
+    out = CASES[name][0](**inputs)
+    assert out.device == device1
+
+
 def test_regression_covers_public_api():
     """Every core function, functional interface function and source class
     has cases, so that a new one cannot be added without a reference."""

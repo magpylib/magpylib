@@ -17,6 +17,7 @@ from magpylib._src.array_api_utils import (
     cut_rows,
     input_namespace,
     pad_rows,
+    some,
     xp_promote,
 )
 from magpylib._src.fields import chunks
@@ -791,8 +792,15 @@ def _getBH_func(field_func, field, params, squeeze, shapes=None, kernel_rows=1):
 
     # Transform Rotation to Quat
     params["orientation"] = params["orientation"].as_quat()
-    # unrotated sources, the common case, skip the rotation (#1089)
-    unrotated = bool(np.all(np.asarray(params["orientation"]) == _UNIT_QUAT))
+    # unrotated sources, the common case, skip the rotation (#1089); compared
+    # where the quaternions are, as they need not be NumPy arrays on the host
+    quat = params["orientation"]
+    if isinstance(quat, np.ndarray):
+        unrotated = bool(np.all(quat == _UNIT_QUAT))
+    else:
+        qxp = array_namespace(quat)
+        unit = qxp.asarray(_UNIT_QUAT, dtype=quat.dtype, device=device(quat))
+        unrotated = not some(quat != unit)  # rotated while JAX traces
 
     # Transform all inputs to arrays: lists and scalars to ndarray, and all
     # to the namespace of the arrays that are not NumPy, if there are any

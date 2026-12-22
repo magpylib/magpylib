@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import numpy as np
+from array_api_compat import device
 from scipy.constants import mu_0 as MU0
 
 from magpylib._src.array_api_utils import array_namespace, jax_padded, some, xp_promote
@@ -540,7 +541,9 @@ def current_sheet_Hfield(
 
     # continue only with non-zero segments, the others are computed as the
     # triangle (0, 0, 0), (1, 0, 0), (0, 1, 0) with observer (1, 1, 1)
-    unit_triangle = xp.asarray([1.0, 0.0, 1.0], dtype=coordinates.dtype)
+    unit_triangle = xp.asarray(
+        [1.0, 0.0, 1.0], dtype=coordinates.dtype, device=device(coordinates)
+    )
     H = _elementar_current_sheet_Hfield(
         observers=xp.where(mask0, 1.0, observers),
         coordinates=xp.where(mask0, unit_triangle, coordinates),
