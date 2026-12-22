@@ -197,3 +197,6 @@ uv.lock
 
 # vscode
 .vscode/
+
+# claude
+.claude
