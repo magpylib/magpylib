@@ -73,7 +73,7 @@ lint = [
   # Pinned, and the only pins here: a release of either changes what pylint
   # reports, and that should land as a bump of these two lines, not as a red
   # check on every open PR. uv.lock is not committed, so nothing else holds them.
-  "pylint ==4.1.4",
+  "pylint ==4.1.5",
   "astroid ==4.3.4",
 ]
 
@@ -98,6 +98,26 @@ binder = [
     "jupytext",
     "jupyterlab>=3.2",
     "jupyterlab-myst",
+]
+
+
+[tool.uv]
+# CI resolves afresh each run (uv.lock is not committed), so a release whose
+# wheels are still uploading failed its install: vtk 9.7.3 had none for Python
+# 3.15 on Linux for a day, nor for 3.11 on Windows for most of it. Resolve only
+# to releases with wheels for each job of the CI matrix (ci.yml), and keep the
+# two lists in step. One entry per Python: uv takes a platform without one as
+# served by a wheel for any Python.
+required-environments = [
+  "sys_platform == 'linux' and platform_machine == 'x86_64' and python_version == '3.11'",
+  "sys_platform == 'linux' and platform_machine == 'x86_64' and python_version == '3.12'",
+  "sys_platform == 'linux' and platform_machine == 'x86_64' and python_version == '3.13'",
+  "sys_platform == 'linux' and platform_machine == 'x86_64' and python_version == '3.14'",
+  "sys_platform == 'linux' and platform_machine == 'x86_64' and python_version == '3.15'",
+  "sys_platform == 'win32' and platform_machine == 'AMD64' and python_version == '3.11'",
+  "sys_platform == 'win32' and platform_machine == 'AMD64' and python_version == '3.15'",
+  "sys_platform == 'darwin' and platform_machine == 'arm64' and python_version == '3.11'",
+  "sys_platform == 'darwin' and platform_machine == 'arm64' and python_version == '3.15'",
 ]
 
 

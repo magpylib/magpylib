@@ -37,7 +37,7 @@ jobs:
           # import vtk, whose wheels reach a new Python release late.
           python-version: "3.15"
 
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - uses: j178/prek-action@v2
 
@@ -49,6 +49,7 @@ jobs:
     runs-on: ${{ matrix.runs-on }}
     permissions:
       contents: read
+      id-token: write # Codecov upload, see below
     env:
       # Pin the interpreter uv resolves to, instead of letting it discover one
       # off PATH -- a mismatch here would silently test the same version twice.
@@ -57,7 +58,8 @@ jobs:
       fail-fast: false
       matrix:
         # Every supported Python on Linux; the oldest and the newest on Windows
-        # and macOS, as most scientific Python projects do.
+        # and macOS, as most scientific Python projects do. Keep in step with
+        # tool.uv.required-environments in pyproject.toml.
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
         runs-on: [ubuntu-latest]
         include:
@@ -94,7 +96,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           allow-prereleases: true
 
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Install package
         run: uv sync
@@ -104,10 +106,15 @@ jobs:
           uv run pytest -ra --cov --cov-report=xml --cov-report=term
           --durations=20
 
+      # Codecov takes an upload to a protected branch such as main only with
+      # proof of where it comes from: a GitHub OIDC token, which needs no
+      # secret. Pull requests from forks get none and upload without.
       - name: Upload coverage report
         uses: codecov/codecov-action@v7
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
+          use_oidc:
+            ${{ !(github.event_name == 'pull_request' &&
+            github.event.pull_request.head.repo.fork) }}
 
       # A run of its own: collecting src/ next to tests/ imports pyvista
       # before test_show_with_missing_pyvista can hide it.
