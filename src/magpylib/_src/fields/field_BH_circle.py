@@ -11,7 +11,7 @@ from magpylib._src.array_api_utils import (
 )
 from magpylib._src.fields.special_cel import _cel_iter
 from magpylib._src.input_checks import check_field_input
-from magpylib._src.utility import cart_to_cyl_coordinates, cyl_field_to_cart
+from magpylib._src.utility import cart_to_cyl_coordinates, radial_field_to_cart
 
 
 @jax_padded(out_axis=1)
@@ -119,7 +119,7 @@ def _BHJM_circle(
     if field in "MJ":
         return xp.zeros_like(observers)
 
-    r, phi, z = cart_to_cyl_coordinates(observers)
+    x, y, z, r = cart_to_cyl_coordinates(observers)
     r0 = xp.abs(diameter / 2)
 
     # Special cases:
@@ -140,11 +140,18 @@ def _BHJM_circle(
         z = xp.where(mask3, z, 0.0)
     H = current_circle_Hfield(r0=r0, r=r, z=z, i0=current)
     Hr, Hz = H[0, :], H[2, :]
+
+    def slope():
+        """Hr / r on the axis: -dHz/dz / 2, as the field has no divergence"""
+        q = 1 / (1 + (z / r0) ** 2)
+        return 0.75 * current / r0 * (z / r0) / r0 * q**2 * xp.sqrt(q)
+
+    Hx, Hy = radial_field_to_cart(x, y, r, Hr, slope)
     if special:
-        Hr = xp.where(mask3, Hr, 0.0)
+        Hx = xp.where(mask3, Hx, 0.0)
+        Hy = xp.where(mask3, Hy, 0.0)
         Hz = xp.where(mask3, Hz, 0.0)
 
-    Hx, Hy = cyl_field_to_cart(phi, Hr)
     BHJM = xp.stack((Hx, Hy, Hz), axis=-1)
 
     if field == "H":

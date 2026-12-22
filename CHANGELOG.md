@@ -20,6 +20,10 @@
 - With JAX arrays the functions of `magpylib.core` and `magpylib.func` can be
   transformed by the user with `jax.jit`, `jax.grad` and `jax.vmap`. For rotated
   sources `jax.jacfwd` fails in SciPy's `Rotation`, `jax.jacrev` works.
+- The fields of a circle and a cylinder can be differentiated with JAX and
+  PyTorch for observers on the axis and next to it. The kernels work with the
+  Cartesian coordinates of the observer there, as its cylindrical coordinates
+  have no derivative on the axis.
 - JAX compiles every operation once per array shape, so each new number of
   instances used to cost a compilation of the whole computation. The inputs are
   now padded to one of four sizes per power of two, at most a quarter more
