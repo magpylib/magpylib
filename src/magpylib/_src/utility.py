@@ -4,6 +4,7 @@
 # pylint: disable=cyclic-import
 # import numbers
 
+import os
 import reprlib
 import sys
 import warnings
@@ -16,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+from magpylib._src.array_api_utils import array_namespace, some
 from magpylib._src.exceptions import MagpylibBadUserInput
 
 
@@ -302,26 +304,40 @@ def add_iteration_suffix(name):
 
 def cart_to_cyl_coordinates(observer):
     """
-    cartesian observer positions to cylindrical coordinates
-    observer: ndarray, shape (n, 3)
+    cartesian observer positions to x, y, z and the distance r from the z-axis
+    observer: array, shape (n, 3)
+
+    On the axis r is 0 with a derivative of 0 instead of the undefined one of
+    the root, so that automatic differentiation stays finite there. First
+    derivatives of a field that is smooth on the axis are then correct, second
+    derivatives across the axis are not.
     """
-    x, y, z = observer.T
-    r, phi = np.sqrt(x**2 + y**2), np.arctan2(y, x)
-    return r, phi, z
+    xp = array_namespace(observer)
+    x, y, z = xp.unstack(observer, axis=-1)
+    r2 = x**2 + y**2
+    on_axis = r2 == 0
+    if not some(on_axis):
+        return x, y, z, xp.sqrt(r2)
+    r = xp.where(on_axis, 0.0, xp.sqrt(xp.where(on_axis, 1.0, r2)))
+    return x, y, z, r
 
 
-def cyl_field_to_cart(phi, Br, Bphi=None):
+def radial_field_to_cart(x, y, r, Br, slope, r_min=0.0):
     """
-    transform Br, Bphi to Bx, By
+    transform the radial component Br of an axisymmetric field to Bx, By
+
+    Br is odd in r, so that Br / r is smooth. For r <= r_min it is ``slope()``,
+    the limit of Br / r on the axis, which keeps the derivatives of Bx and By
+    with respect to x and y on the axis, and next to it where Br has lost
+    its digits. ``slope`` is a function, called only if an observer is there.
     """
-    if Bphi is not None:
-        Bx = Br * np.cos(phi) - Bphi * np.sin(phi)
-        By = Br * np.sin(phi) + Bphi * np.cos(phi)
+    xp = array_namespace(r, Br)
+    near_axis = r <= r_min
+    if not some(near_axis):
+        Br_r = Br / r
     else:
-        Bx = Br * np.cos(phi)
-        By = Br * np.sin(phi)
-
-    return Bx, By
+        Br_r = xp.where(near_axis, slope(), Br / xp.where(near_axis, 1.0, r))
+    return Br_r * x, Br_r * y
 
 
 def rec_obj_remover(parent, child):
@@ -522,3 +538,15 @@ def style_temp_edit(*objs, styles_temp=None):
 def is_array_like(inp):
     """Return boolean on whether input is an array, list or tuple"""
     return isinstance(inp, list | tuple | np.ndarray)
+
+
+def check_scipy_array_api_enabled():
+    """Raise if SciPy does not take the arrays of other libraries than NumPy"""
+    # SciPy reads the variable once, when it is imported, and takes any value
+    if not os.environ.get("SCIPY_ARRAY_API"):
+        msg = (
+            "Input arrays of other libraries than NumPy need the array API "
+            "support of SciPy: set the environment variable SCIPY_ARRAY_API=1 "
+            "before SciPy is imported."
+        )
+        raise RuntimeError(msg)
