@@ -21,6 +21,8 @@
 - Cylinder and CylinderSegment fields no longer hang forever or raise ValueError
   for NaN, infinite or very large observers, or close to CylinderSegment corners
   ([#1094](https://github.com/magpylib/magpylib/pull/1094)).
+- `polyline_field` and `Polyline` preserve precision for observers beyond a
+  segment's ends ([#1097](https://github.com/magpylib/magpylib/issues/1097)).
 
 ## [6.3.0] 2026-11-07
 
