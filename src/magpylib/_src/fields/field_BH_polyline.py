@@ -3,10 +3,14 @@
 # pylint: disable=too-many-positional-arguments
 
 import numpy as np
-from numpy.linalg import norm
 from scipy.constants import mu_0 as MU0
 
 from magpylib._src.input_checks import check_field_input
+
+
+def _norm3(vec: np.ndarray) -> np.ndarray:
+    """Overflow-safe Euclidean norm along axis 1 for shape (i, 3) arrays."""
+    return np.hypot(np.hypot(vec[:, 0], vec[:, 1]), vec[:, 2])
 
 
 def _current_vertices_field(
@@ -134,17 +138,27 @@ def current_polyline_Hfield(
 
     # make dimensionless (avoid all large/small input problems) by introducing
     # the segment length as characteristic length scale.
-    norm_12 = norm(p1 - p2, axis=1)
-    p1 = (p1.T / norm_12).T
-    p2 = (p2.T / norm_12).T
-    po = (po.T / norm_12).T
+    seg = p2 - p1
+    norm_12 = _norm3(seg)
+    u = seg / norm_12[:, None]
 
-    # p4 = projection of pos_obs onto line p1-p2
-    t = np.sum((po - p1) * (p1 - p2), axis=1)
-    p4 = p1 + (t * (p1 - p2).T).T
+    # relative observer vectors and signed projections along the unit segment
+    r1 = (po - p1) / norm_12[:, None]
+    r2 = (po - p2) / norm_12[:, None]
+    t1_raw = np.sum(r1 * u, axis=1)
+    t2_raw = np.sum(r2 * u, axis=1)
 
-    # distance of observers from line
-    norm_o4 = norm(po - p4, axis=1)
+    # anchor at the closer endpoint to avoid cancellation near either endpoint
+    # and preserve exact dimensionless length t1 - t2 = 1 far from the segment
+    use_p1 = np.abs(t1_raw) <= np.abs(t2_raw)
+    t1 = np.where(use_p1, t1_raw, t2_raw + 1.0)
+    t2 = np.where(use_p1, t1_raw - 1.0, t2_raw)
+    closer_r = np.where(use_p1[:, None], r1, r2)
+
+    # cross(u, closer_r) points along the field with magnitude equal to the
+    # dimensionless perpendicular distance from the line
+    cros_ = np.cross(u, closer_r)
+    norm_o4 = _norm3(cros_)
 
     # separate on-line cases (-> B=0)
     mask1 = norm_o4 < 1e-15  # account for numerical issues
@@ -152,49 +166,49 @@ def current_polyline_Hfield(
     # continue only with general off-line cases
     if np.any(mask1):
         not_mask1 = ~mask1
-        po = po[not_mask1]
-        p1 = p1[not_mask1]
-        p2 = p2[not_mask1]
-        p4 = p4[not_mask1]
+        t1 = t1[not_mask1]
+        t2 = t2[not_mask1]
+        cros_ = cros_[not_mask1]
         norm_12 = norm_12[not_mask1]
         norm_o4 = norm_o4[not_mask1]
         currents = currents[not_mask1]
 
     # determine field direction
-    cros_ = np.cross(p2 - p1, po - p4)
-    norm_cros = norm(cros_, axis=1)
-    eB = (cros_.T / norm_cros).T
+    eB = cros_ / norm_o4[:, None]
 
-    # compute angles
-    norm_o1 = norm(
-        po - p1, axis=1
-    )  # improve performance by computing all norms at once
-    norm_o2 = norm(po - p2, axis=1)
-    norm_41 = norm(p4 - p1, axis=1)
-    norm_42 = norm(p4 - p2, axis=1)
-    sinTh1 = norm_41 / norm_o1
-    sinTh2 = norm_42 / norm_o2
-    deltaSin = np.empty((len(po),))
+    # compute endpoint distances and angle sines
+    r1_norm = np.hypot(t1, norm_o4)
+    r2_norm = np.hypot(t2, norm_o4)
+    sinTh1 = t1 / r1_norm
+    sinTh2 = t2 / r2_norm
 
-    # determine how p1, p2, p4 are sorted on the line (to get sinTH signs)
-    # both points below
-    mask2 = (norm_41 > 1) * (norm_41 > norm_42)
-    deltaSin[mask2] = abs(sinTh1[mask2] - sinTh2[mask2])
-    # both points above
-    mask3 = (norm_42 > 1) * (norm_42 > norm_41)
-    deltaSin[mask3] = abs(sinTh2[mask3] - sinTh1[mask3])
-    # one above one below or one equals p4
-    mask4 = ~mask2 * ~mask3
-    deltaSin[mask4] = abs(sinTh1[mask4] + sinTh2[mask4])
+    # Compute (sinTh1 - sinTh2) / norm_o4 without catastrophic cancellation.
+    # Between endpoints (t1 >= 0, t2 <= 0), sinTh1 and -sinTh2 add constructively.
+    # Beyond either end (t1 and t2 share the same nonzero sign), rationalize:
+    #   (t1/R1 - t2/R2)/d = (d/R1) * (sinTh1/R2 + sinTh2/R1) / (R2*(sinTh1 + sinTh2))
+    same_side = ((t1 > 0) & (t2 > 0)) | ((t1 < 0) & (t2 < 0))
+    factor = np.empty_like(norm_o4)
+    between = ~same_side
+    if np.any(between):
+        factor[between] = (sinTh1[between] - sinTh2[between]) / norm_o4[between]
+    if np.any(same_side):
+        d_s = norm_o4[same_side]
+        r1_s = r1_norm[same_side]
+        r2_s = r2_norm[same_side]
+        s1_s = sinTh1[same_side]
+        s2_s = sinTh2[same_side]
+        factor[same_side] = (
+            (d_s / r1_s) * (s1_s / r2_s + s2_s / r1_s) / (r2_s * (s1_s + s2_s))
+        )
 
-    # B = (deltaSin / norm_o4 * eB.T / norm_12 * current * 1e-7).T
+    H_off = (factor * currents / (4 * np.pi * norm_12))[:, None] * eB
 
     # avoid array creation if possible
     if np.any(mask1):
         H = np.zeros_like(observers, dtype=float)
-        H[~mask1] = (deltaSin / norm_o4 * eB.T / norm_12 * currents / (4 * np.pi)).T
+        H[~mask1] = H_off
         return H
-    return (deltaSin / norm_o4 * eB.T / norm_12 * currents / (4 * np.pi)).T
+    return H_off
 
 
 def _BHJM_current_polyline(
