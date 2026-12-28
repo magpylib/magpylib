@@ -200,6 +200,13 @@ def cut_rows(array, n, xp, axis=0):
     """Cut the rows that ``pad_rows`` added from a result, with NumPy."""
     if array.shape[axis] == n:
         return array
+    import jax  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    # A result that jax.jit traces has no value to cut with NumPy. That is
+    # the case for inputs that are constants of the jitted function: they
+    # have values and were padded, but what is computed from them is traced
+    if isinstance(array, jax.core.Tracer):
+        return array[:n, ...] if axis == 0 else array[:, :n]
     rows = np.asarray(array)
     return xp.asarray(rows[:n] if axis == 0 else rows[:, :n], device=device(array))
 

@@ -308,6 +308,27 @@ def test_jax_jit_above_chunk_rows(monkeypatch):
     np.testing.assert_allclose(out, field(observers), rtol=1e-12)
 
 
+def test_jax_jit_constant_inputs():
+    """A jitted function without arguments, whose inputs are JAX arrays it
+    closes over, gives the field: the inputs are padded, as they have values,
+    and the result, which jax.jit traces, is cut back to the rows."""
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    n = 1000  # padded to 1024 rows
+    observers = np.random.default_rng(0).uniform(1, 2, (n, 3))
+    obs, moments = jax.numpy.asarray(observers), jax.numpy.ones((n, 3))
+    out = jax.jit(lambda: magpy.func.dipole_field("B", obs, moments))()
+    expected = magpy.func.dipole_field("B", observers, np.ones((n, 3)))
+    np.testing.assert_allclose(out, expected, rtol=1e-12)
+
+    # a core function with the instances along its second axis
+    z = np.linspace(0.1, 1.0, n)
+    inputs = [jax.numpy.asarray(val) for val in (z + 1, z, z, z)]
+    out = jax.jit(lambda: magpy.core.current_circle_Hfield(*inputs))()
+    expected = magpy.core.current_circle_Hfield(z + 1, z, z, z)
+    np.testing.assert_allclose(out, expected, rtol=1e-12)
+
+
 def test_backend_float32_elliptic(xp):
     """The iteration of the elliptic integrals converges in float32."""
     rng = np.random.default_rng(0)
