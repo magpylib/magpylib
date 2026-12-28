@@ -203,6 +203,51 @@ def test_jax_inputs_cover_func():
     assert set(JAX_INPUTS) == set(magpy.func.__all__) - {"cylinder_segment_field"}
 
 
+STRENGTHS = ("polarizations", "moments", "currents", "current_densities")
+
+
+@pytest.mark.filterwarnings("ignore:Skipping device Apple Paravirtual:UserWarning")
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param(
+            name,
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason="known limitation: the transversal polarization of a "
+                "cylinder is computed as magnitude and direction, which have no "
+                "derivative at 0",
+            ),
+        )
+        if name == "cylinder_field"
+        else name
+        for name in JAX_INPUTS
+    ],
+)
+def test_backend_jacobian_zero_strength(name, xp):
+    """The field is linear in the strength of the source: its derivative with
+    respect to the strength is the same at 0 as elsewhere."""
+    if xp.__name__ == "array_api_strict":
+        pytest.skip("array_api_strict has no automatic differentiation")
+    inputs = dict(JAX_INPUTS[name])
+    (key,) = set(inputs) & set(STRENGTHS)
+    strength = np.asarray(inputs.pop(key), dtype=float)
+    inputs = {k: xp.asarray(np.asarray(v, dtype=float)) for k, v in inputs.items()}
+
+    def field(values):
+        return getattr(magpy.func, name)(
+            "B", xp.asarray(OBSERVERS), **inputs, **{key: values}
+        )
+
+    expected = _jacobian(xp, field, strength)
+    np.testing.assert_allclose(
+        _jacobian(xp, field, np.zeros_like(strength)),
+        expected,
+        rtol=1e-12,
+        atol=1e-12 * np.abs(expected).max(),
+    )
+
+
 @pytest.mark.parametrize("name", JAX_INPUTS)
 def test_jax_transformations(name):
     """The functional interface can be compiled and differentiated by the

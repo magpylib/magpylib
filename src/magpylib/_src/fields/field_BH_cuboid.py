@@ -227,13 +227,13 @@ def _BHJM_magnet_cuboid(
     half = xp.abs(dimension) / 2
     dist = xp.abs(observers) - half  # distance to the faces, per axis
 
-    # SPECIAL CASE 1: polarization = (0, 0, 0)
-    mask_pol_not_null = xp.any(polarization != 0, axis=-1)
+    # polarization = (0, 0, 0) is not a special case: the field is linear in
+    # the polarization, and so is 0 there with the derivative of the others
 
-    # SPECIAL CASE 2: 0 in dimension
+    # SPECIAL CASE 1: 0 in dimension
     mask_dim_not_null = xp.all(half != 0, axis=-1)
 
-    # SPECIAL CASE 3: observer lies on-edge/corner
+    # SPECIAL CASE 2: observer lies on-edge/corner
     #   RTOL_SURFACE to account for numerical imprecision when e.g. rotating,
     #   relative to the side length
     # on-surface is not a special case
@@ -251,7 +251,7 @@ def _BHJM_magnet_cuboid(
     mask_zedge = mask_surf_x & mask_surf_y & mask_inside_z
     mask_not_edge = ~(mask_xedge | mask_yedge | mask_zedge)
 
-    mask_gen = (mask_pol_not_null & mask_dim_not_null & mask_not_edge)[:, xp.newaxis]
+    mask_gen = (mask_dim_not_null & mask_not_edge)[:, xp.newaxis]
 
     if field == "J":
         return xp.where(mask_inside, polarization, 0.0)
