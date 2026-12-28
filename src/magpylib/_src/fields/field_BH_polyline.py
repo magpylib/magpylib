@@ -188,7 +188,7 @@ def current_polyline_Hfield(
         (t1 / R1 - t2 / R2) / d2,
     )
 
-    H = k * cros_ / length * currents[:, xp.newaxis] / (4 * xp.pi)
+    H = k * cros_ / length * currents[..., xp.newaxis] / (4 * xp.pi)
     return xp.where(on_line, 0.0, H)
 
 

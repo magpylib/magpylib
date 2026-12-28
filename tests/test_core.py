@@ -439,3 +439,18 @@ def test_polyline_far_beside():
         (2.1352876302507838e-14, 4.2705752605015676e-14, -3.5588127170846397e-14)
     ]
     np.testing.assert_allclose(H, expected, rtol=1e-13)
+
+
+def test_polyline_scalar_current():
+    """A 0-d current applies to every segment, as one current per segment of
+    that value does."""
+    observers = np.array([(1.0, 1.0, 1.0), (2.0, 2.0, 2.0)])
+    segments_start = np.zeros((2, 3))
+    segments_end = np.array([(1.0, 0.0, 0.0), (-1.0, 0.0, 0.0)])
+    H = current_polyline_Hfield(
+        observers, segments_start, segments_end, currents=np.array(2.5)
+    )
+    expected = current_polyline_Hfield(
+        observers, segments_start, segments_end, currents=np.array([2.5, 2.5])
+    )
+    np.testing.assert_array_equal(H, expected)
