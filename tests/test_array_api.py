@@ -174,6 +174,35 @@ def test_backend_jacobian_on_axis(source, radius, xp):
         )
 
 
+# torch compiles its forward mode rules with the deprecated torch.jit.script
+@pytest.mark.filterwarnings("ignore:`torch.jit.script` is:FutureWarning")
+@pytest.mark.filterwarnings("ignore:Skipping device Apple Paravirtual:UserWarning")
+@pytest.mark.parametrize(
+    "point", [(1.0, 1.0, 3.0), (-1.0, 1.0, 3.0), (1.0, -1.0, -3.0), (3.0, 1.0, 1.0)]
+)
+def test_backend_jacobian_cuboid_edge_extension(point, xp):
+    """The field of a cuboid can be differentiated on the extension of an
+    edge, where it is smooth although terms of it are 0/0."""
+    if xp.__name__ == "array_api_strict":
+        pytest.skip("array_api_strict has no automatic differentiation")
+
+    def field(observer):
+        return magpy.func.cuboid_field("B", observer, (2.0, 2.0, 2.0), (0.1, 0.2, 1.0))
+
+    point = np.array(point)
+    expected = _jacobian_fd(field, point)
+    if xp.__name__ == "torch":
+        forward = np.asarray(xp.func.jacfwd(field)(xp.asarray(point)))
+    else:
+        forward = np.asarray(
+            pytest.importorskip("jax").jacfwd(field)(xp.asarray(point))
+        )
+    for jacobian in (_jacobian(xp, field, point), forward):
+        np.testing.assert_allclose(
+            jacobian, expected, atol=1e-8 * np.abs(expected).max()
+        )
+
+
 JAX_INPUTS = {
     "circle_field": {"diameters": [2.0, 1.5], "currents": [1.0, 3.0]},
     "cuboid_field": {

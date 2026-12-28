@@ -12,7 +12,30 @@ from magpylib._src.input_checks import check_field_input
 def _sqrt_plus_signed(q, radius, transverse_squared):
     """Evaluate sqrt(q**2 + transverse_squared) + q without cancellation."""
     xp = array_namespace(q, radius, transverse_squared)
-    return xp.where(q < 0, transverse_squared / (radius - q), radius + q)
+    negative = q < 0
+    if isinstance(q, np.ndarray):
+        return xp.where(negative, transverse_squared / (radius - q), radius + q)
+    # the branch that is not taken is 0/0 where radius = q, which makes the
+    # derivative NaN in reverse mode
+    divisor = xp.where(negative, radius - q, 1.0)
+    return xp.where(negative, transverse_squared / divisor, radius + q)
+
+
+def _atan2(y, x):
+    """atan2 with a derivative of 0 instead of NaN where both arguments are 0.
+
+    That is on the extension of an edge, where pairs of these terms jump by
+    the same amount and the field is smooth: the jumps cancel, and so do the
+    derivatives of the terms next to it. The value is that of atan2, with
+    the signs of the zeros.
+    """
+    xp = array_namespace(y, x)
+    if isinstance(y, np.ndarray):  # nothing is differentiated
+        return xp.atan2(y, x)
+    zero = (y == 0) & (x == 0)
+    y = xp.where(zero, 0.0 * y, y)
+    x = xp.where(zero, xp.copysign(xp.ones_like(x), x), x)
+    return xp.atan2(y, x)
 
 
 @jax_padded()
@@ -163,36 +186,36 @@ def magnet_cuboid_Bfield(
         )
 
     ff1x = (
-        xp.atan2((ymb * zmc), (xma * mmm))
-        - xp.atan2((ymb * zmc), (xpa * pmm))
-        - xp.atan2((ypb * zmc), (xma * mpm))
-        + xp.atan2((ypb * zmc), (xpa * ppm))
-        - xp.atan2((ymb * zpc), (xma * mmp))
-        + xp.atan2((ymb * zpc), (xpa * pmp))
-        + xp.atan2((ypb * zpc), (xma * mpp))
-        - xp.atan2((ypb * zpc), (xpa * ppp))
+        _atan2((ymb * zmc), (xma * mmm))
+        - _atan2((ymb * zmc), (xpa * pmm))
+        - _atan2((ypb * zmc), (xma * mpm))
+        + _atan2((ypb * zmc), (xpa * ppm))
+        - _atan2((ymb * zpc), (xma * mmp))
+        + _atan2((ymb * zpc), (xpa * pmp))
+        + _atan2((ypb * zpc), (xma * mpp))
+        - _atan2((ypb * zpc), (xpa * ppp))
     )
 
     ff1y = (
-        xp.atan2((xma * zmc), (ymb * mmm))
-        - xp.atan2((xpa * zmc), (ymb * pmm))
-        - xp.atan2((xma * zmc), (ypb * mpm))
-        + xp.atan2((xpa * zmc), (ypb * ppm))
-        - xp.atan2((xma * zpc), (ymb * mmp))
-        + xp.atan2((xpa * zpc), (ymb * pmp))
-        + xp.atan2((xma * zpc), (ypb * mpp))
-        - xp.atan2((xpa * zpc), (ypb * ppp))
+        _atan2((xma * zmc), (ymb * mmm))
+        - _atan2((xpa * zmc), (ymb * pmm))
+        - _atan2((xma * zmc), (ypb * mpm))
+        + _atan2((xpa * zmc), (ypb * ppm))
+        - _atan2((xma * zpc), (ymb * mmp))
+        + _atan2((xpa * zpc), (ymb * pmp))
+        + _atan2((xma * zpc), (ypb * mpp))
+        - _atan2((xpa * zpc), (ypb * ppp))
     )
 
     ff1z = (
-        xp.atan2((xma * ymb), (zmc * mmm))
-        - xp.atan2((xpa * ymb), (zmc * pmm))
-        - xp.atan2((xma * ypb), (zmc * mpm))
-        + xp.atan2((xpa * ypb), (zmc * ppm))
-        - xp.atan2((xma * ymb), (zpc * mmp))
-        + xp.atan2((xpa * ymb), (zpc * pmp))
-        + xp.atan2((xma * ypb), (zpc * mpp))
-        - xp.atan2((xpa * ypb), (zpc * ppp))
+        _atan2((xma * ymb), (zmc * mmm))
+        - _atan2((xpa * ymb), (zmc * pmm))
+        - _atan2((xma * ypb), (zmc * mpm))
+        + _atan2((xpa * ypb), (zmc * ppm))
+        - _atan2((xma * ymb), (zpc * mmp))
+        + _atan2((xpa * ymb), (zpc * pmp))
+        + _atan2((xma * ypb), (zpc * mpp))
+        - _atan2((xpa * ypb), (zpc * ppp))
     )
 
     # contributions from x-, y- and z-polarization
