@@ -31,24 +31,25 @@ DATA = Path(__file__).parent / "testdata" / "regression_reference.npz"
 # plus ATOL_REL of the largest field of the case for the vectors that cancel
 # to (almost) zero. A rewrite reorders floating-point operations, so the bar
 # is rounding noise, not bits: see _noise for how the numbers were chosen.
-RTOL = 1e-9
+# The tolerances leave 11 times the worst error measured on macOS arm64 with
+# NumPy, JAX (also under jax.jit), torch and array_api_strict, at most 0.09 of
+# a tolerance, for other platforms that round differently.
+RTOL = 1e-10
 ATOL_REL = 1e-12
-# Looser (rtol, atol_rel) for the kernels with more rounding noise: with the
-# default, their noise is up to 0.05 of the tolerance, against 0.01 and less
-# for all others. First match wins.
+# (rtol, atol_rel) for the kernels with more rounding noise. First match wins.
 TOL = {
     # observers next to a singularity: kept only if one ulp moves the field by
     # less than 1e-6 (_steady); a point on the wrong side of a band is far off
-    "*/near": (1e-4, ATOL_REL),
+    "*/near": (1e-6, ATOL_REL),
     # the current code loses digits to cancellation with the distance: noise
-    # of 1e-6 at 300 times the size of a tetrahedron
-    "*/far": (1e-4, ATOL_REL),
-    "*etrahedron*": (1e-8, ATOL_REL),
-    "*ylinder*": (1e-8, ATOL_REL),
-    "func/triangle_charge_field/*": (1e-8, ATOL_REL),
+    # of 1.6e-7 at 300 times the size of a tetrahedron
+    "*/far": (2e-6, ATOL_REL),
+    "*etrahedron*": (1e-9, ATOL_REL),
+    "*ylinder*": (1e-10, ATOL_REL),
+    "func/triangle_charge_field/*": (1e-10, ATOL_REL),
     # finite differences of the field with step 1e-5 amplify its rounding
-    "force/*": (1e-7, 1e-10),
-    "scene/groups/*": (1e-8, ATOL_REL),  # holds cylinders and tetrahedra
+    "force/*": (1e-9, 1e-10),
+    "scene/groups/*": (1e-10, ATOL_REL),  # holds cylinders and tetrahedra
 }
 # The largest field that ATOL_REL refers to is taken separately along these
 # axes, where one case holds fields of very different size: per source, per
@@ -67,6 +68,15 @@ FIXED_ROWS = {
     # to exactly zero (#1097); test_core.py::test_polyline_beyond_end has the
     # true values of such points
     "func/polyline_field/*/near": [37, 38, 50, 51, 64, 65, 78, 79],
+}
+# Rows of a case that are not steady on the current code, and so not
+# compared: one ulp of the observer moves the field by more than _steady
+# allows, and its value depends on how a platform rounds. They were kept when
+# _steady ran on the code before the array API rewrite.
+UNSTEADY_ROWS = {
+    # 8e-14 from an edge: one ulp moves the field by 1.75e-4, as ind of
+    # triangle_Bfield crosses its absolute threshold of 1e-12
+    "func/tetrahedron_field/*/near": [49],
 }
 # These return the components along the first axis, shape (3, i).
 COMPONENTS_FIRST = (
@@ -1118,7 +1128,7 @@ def test_regression(name, reference):
     out = np.asarray(run(**inputs))
     assert out.shape == ref.shape
     assert out.dtype == ref.dtype
-    for pattern, rows in FIXED_ROWS.items():
+    for pattern, rows in [*FIXED_ROWS.items(), *UNSTEADY_ROWS.items()]:
         if fnmatchcase(name, pattern):
             out = out.copy()
             out[rows] = ref[rows]
