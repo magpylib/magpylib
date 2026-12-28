@@ -882,10 +882,12 @@ def _getBH_func(field_func, field, params, squeeze, shapes=None, kernel_rows=1):
             raise ValueError(msg)
 
     # Compute in chunks of rows, each tiling single instances to its rows.
-    # JAX gets one chunk, which it cannot trace across threads, with the rows
-    # padded to a size that it has compiled before.
+    # Other libraries than NumPy get one chunk, of any size: they run their
+    # operations on threads of their own, or on a GPU, where the chunks on
+    # threads only compete with them, and JAX cannot trace across threads.
+    # JAX's rows are padded to a size that it has compiled before.
     step = max(1, chunks.CHUNK_ROWS // kernel_rows)
-    if is_jax_namespace(xp):
+    if not is_numpy_namespace(xp):
         step = nmax
     starts = range(0, nmax, step)
     BH = [None] * len(starts)

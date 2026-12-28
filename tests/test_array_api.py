@@ -15,6 +15,7 @@ from scipy.spatial.transform import Rotation
 
 import magpylib as magpy
 from magpylib._src.array_api_utils import cross, dot, padded_size
+from magpylib._src.fields import field_BHfunc
 from magpylib._src.fields.special_cel import _cel
 from magpylib._src.utility import check_scipy_array_api_enabled
 
@@ -419,6 +420,28 @@ def test_jax_jit_above_chunk_rows(monkeypatch):
 
     out = jax.jit(field)(jax.numpy.asarray(observers))
     np.testing.assert_allclose(out, field(observers), rtol=1e-12)
+
+
+def test_backend_one_chunk(xp, monkeypatch):
+    """Arrays of other libraries than NumPy are computed in one piece, also
+    above the rows of a chunk."""
+    monkeypatch.setattr("magpylib._src.fields.chunks.CHUNK_ROWS", 4)
+    calls = []
+    level1 = field_BHfunc._getBH_level1
+
+    def spy(**kwargs):
+        calls.append(kwargs["observers"].shape[0])
+        return level1(**kwargs)
+
+    monkeypatch.setattr(field_BHfunc, "_getBH_level1", spy)
+    observers = np.random.default_rng(0).uniform(1, 2, (11, 3))
+    out = magpy.func.dipole_field("B", xp.asarray(observers), (0.1, 0.2, 1.0))
+    assert calls == [padded_size(11) if xp.__name__.startswith("jax") else 11]
+    calls.clear()
+    expected = magpy.func.dipole_field("B", observers, (0.1, 0.2, 1.0))
+    assert sorted(calls) == [3, 4, 4]  # NumPy in chunks, on threads
+    # rounding of the libraries apart
+    np.testing.assert_allclose(np.asarray(out), expected, rtol=1e-13)
 
 
 def test_jax_jit_constant_inputs():
