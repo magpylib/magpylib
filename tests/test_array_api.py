@@ -4,6 +4,9 @@ The values are checked by test_regression_reference.py, which runs its core
 and functional interface cases on these libraries too.
 """
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +16,7 @@ from scipy.spatial.transform import Rotation
 import magpylib as magpy
 from magpylib._src.array_api_utils import cross, dot, padded_size
 from magpylib._src.fields.special_cel import _cel
+from magpylib._src.utility import check_scipy_array_api_enabled
 
 DATA = Path(__file__).parent / "testdata" / ("regression_reference" + ".npz")
 
@@ -721,7 +725,52 @@ def test_jax_jacfwd_rotated_source():
 
 def test_backend_needs_scipy_array_api(xp, monkeypatch):
     """Without SciPy's switch, arrays of other libraries are refused."""
-    monkeypatch.delenv("SCIPY_ARRAY_API")
+    monkeypatch.setattr("scipy._lib._array_api_override.SCIPY_ARRAY_API", False)
     with pytest.raises(RuntimeError, match="SCIPY_ARRAY_API=1"):
         magpy.func.dipole_field("B", xp.asarray(POINTS), (1.0, 0.0, 0.0))
     magpy.func.dipole_field("B", POINTS, (1.0, 0.0, 0.0))  # NumPy needs none
+
+
+def test_scipy_array_api_flag_missing(monkeypatch):
+    """Without SciPy's private flag the variable decides."""
+    # None in sys.modules makes the import of the module raise ImportError
+    monkeypatch.setitem(sys.modules, "scipy._lib._array_api_override", None)
+    check_scipy_array_api_enabled()  # the variable is set, by conftest.py
+    monkeypatch.delenv("SCIPY_ARRAY_API")
+    with pytest.raises(RuntimeError, match="SCIPY_ARRAY_API=1"):
+        check_scipy_array_api_enabled()
+
+
+def test_scipy_array_api_set_after_import():
+    """The variable set after SciPy was imported is not in SciPy: a rotated
+    source of torch arrays is refused by Magpylib, with its message, not by
+    SciPy with another."""
+    pytest.importorskip("torch")
+    code = """
+import scipy.spatial.transform, os
+os.environ["SCIPY_ARRAY_API"] = "1"
+import torch, magpylib
+try:
+    magpylib.func.cuboid_field(
+        "B",
+        torch.ones((1, 3), dtype=torch.float64),
+        (1.0, 1.0, 1.0),
+        (0.0, 0.0, 1.0),
+        orientations=scipy.spatial.transform.Rotation.from_rotvec((0.1, 0.0, 0.0)),
+    )
+except RuntimeError as err:
+    print(err)
+"""
+    env = {key: val for key, val in os.environ.items() if key != "SCIPY_ARRAY_API"}
+    # the magpylib under test, wherever this process imported it from
+    path = [str(Path(magpy.__file__).parents[1]), os.environ.get("PYTHONPATH", "")]
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, path))
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert out.returncode == 0, out.stderr  # SciPy's error is not caught
+    assert "set the environment variable SCIPY_ARRAY_API=1" in out.stdout

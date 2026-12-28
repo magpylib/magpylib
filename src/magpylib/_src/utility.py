@@ -542,8 +542,16 @@ def is_array_like(inp):
 
 def check_scipy_array_api_enabled():
     """Raise if SciPy does not take the arrays of other libraries than NumPy"""
-    # SciPy reads the variable once, when it is imported, and takes any value
-    if not os.environ.get("SCIPY_ARRAY_API"):
+    # SciPy reads the variable once, when it is imported, and takes any value:
+    # set later, it is in the environment but not in SciPy. SciPy's own flag
+    # is private; where it is missing, the variable is read instead.
+    try:
+        from scipy._lib._array_api_override import (  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+            SCIPY_ARRAY_API as enabled,
+        )
+    except ImportError:
+        enabled = os.environ.get("SCIPY_ARRAY_API")
+    if not enabled:
         msg = (
             "Input arrays of other libraries than NumPy need the array API "
             "support of SciPy: set the environment variable SCIPY_ARRAY_API=1 "
