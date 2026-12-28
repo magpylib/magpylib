@@ -462,6 +462,67 @@ def test_backend_rotated_source(xp):
         np.testing.assert_allclose(jacobian[:, :, row, axis], slope, atol=1e-9)
 
 
+@pytest.mark.filterwarnings("ignore:torch.asarray. unspecified requires_grad")
+@pytest.mark.filterwarnings("ignore:Skipping device Apple Paravirtual:UserWarning")
+@pytest.mark.filterwarnings("ignore:`torch.jit.script` is:FutureWarning")
+def test_backend_gradient_orientation_identity(xp):
+    """The field can be differentiated with respect to the orientation at the
+    identity, where an unrotated source skips the rotation for NumPy."""
+    if xp.__name__ == "array_api_strict":
+        pytest.skip("array_api_strict has no automatic differentiation")
+
+    # differentiated with respect to the quaternion: SciPy's from_rotvec has
+    # a NaN derivative at the zero rotation vector with JAX
+    def field_sum(quat, observer):
+        return magpy.func.cuboid_field(
+            "B",
+            observer,
+            (1.0, 1.0, 1.0),
+            (0.1, 0.2, 1.0),
+            orientations=Rotation.from_quat(quat),
+        ).sum()
+
+    identity = np.array([0.0, 0.0, 0.0, 1.0])
+    observer = xp.asarray(POINTS[0])
+    if xp.__name__ == "torch":
+        quat = xp.asarray(identity).requires_grad_()
+        (grad,) = xp.autograd.grad(field_sum(quat, observer), quat)
+        # forward mode too, where torch's tensors do not require a gradient
+        grads = [grad, xp.func.jacfwd(field_sum)(xp.asarray(identity), observer)]
+    else:
+        jax = pytest.importorskip("jax")
+        # not jax.jacfwd, which fails in SciPy's Rotation.apply
+        grads = [jax.grad(field_sum)(xp.asarray(identity), observer)]
+    expected = [
+        (field_sum(identity + d, POINTS[0]) - field_sum(identity - d, POINTS[0])) / 2e-6
+        for d in 1e-6 * np.eye(4)
+    ]
+    for grad in grads:
+        # absolute: finite differences of the field, about 0.1, with a step
+        # of 1e-6 are good to about 1e-10
+        np.testing.assert_allclose(np.asarray(grad), expected, atol=1e-9)
+
+
+def test_jax_jacfwd_identity_quaternion():
+    """An identity quaternion of JAX that is not differentiated skips the
+    rotation, so that jax.jacfwd with respect to the observers works, which
+    fails in SciPy's Rotation.apply."""
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    identity = Rotation.from_quat(jax.numpy.asarray([0.0, 0.0, 0.0, 1.0]))
+
+    def field(observers):
+        return magpy.func.cuboid_field(
+            "B", observers, (1.0, 2.0, 3.0), (0.1, 0.2, 0.3), orientations=identity
+        )
+
+    expected = jax.jacfwd(
+        lambda obs: magpy.func.cuboid_field("B", obs, (1.0, 2.0, 3.0), (0.1, 0.2, 0.3))
+    )(jax.numpy.asarray(POINTS))
+    jacobian = jax.jacfwd(field)(jax.numpy.asarray(POINTS))
+    np.testing.assert_array_equal(np.asarray(jacobian), np.asarray(expected))
+
+
 @pytest.mark.xfail(strict=True, reason="SciPy's Rotation.apply under jax.jacfwd")
 def test_jax_jacfwd_rotated_source():
     """Known limit: jax.jacfwd fails in SciPy's Rotation.apply, seen with

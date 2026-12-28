@@ -1,5 +1,6 @@
 """Magnetic field computation functional interface"""
 
+import sys
 import warnings
 from collections.abc import Callable
 
@@ -9,6 +10,7 @@ from array_api_compat import (
     is_array_api_obj,
     is_jax_namespace,
     is_numpy_namespace,
+    is_torch_namespace,
 )
 from scipy.spatial.transform import Rotation as R
 
@@ -793,14 +795,21 @@ def _getBH_func(field_func, field, params, squeeze, shapes=None, kernel_rows=1):
     # Transform Rotation to Quat
     params["orientation"] = params["orientation"].as_quat()
     # unrotated sources, the common case, skip the rotation (#1089); compared
-    # where the quaternions are, as they need not be NumPy arrays on the host
+    # where the quaternions are, as they need not be NumPy arrays on the host.
+    # Quaternions that may be differentiated are rotated, as the skipped
+    # rotation would drop their derivative at the identity: those that JAX
+    # traces, and all of torch, whose forward mode cannot be told apart
     quat = params["orientation"]
     if isinstance(quat, np.ndarray):
         unrotated = bool(np.all(quat == _UNIT_QUAT))
     else:
         qxp = array_namespace(quat)
+        differentiated = is_torch_namespace(qxp) or (
+            is_jax_namespace(qxp) and isinstance(quat, sys.modules["jax"].core.Tracer)
+        )
         unit = qxp.asarray(_UNIT_QUAT, dtype=quat.dtype, device=device(quat))
-        unrotated = not some(quat != unit)  # rotated while JAX traces
+        # rotated while JAX traces
+        unrotated = not differentiated and not some(quat != unit)
 
     # Transform all inputs to arrays: lists and scalars to ndarray, and all
     # to the namespace of the arrays that are not NumPy, if there are any
