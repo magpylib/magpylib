@@ -82,6 +82,17 @@ def test_backend_float32_warns(xp):
     np.testing.assert_allclose(np.asarray(out)[0], expected, rtol=1e-5)
 
 
+def test_backend_numpy_scalar(xp):
+    """A NumPy scalar is taken like a Python float, together with arrays of
+    another library."""
+    observers = xp.asarray(POINTS)
+    out = magpy.func.sphere_field("B", observers, np.float64(1.0), (0.0, 0.0, 1.0))
+    assert _is_array(xp, out)
+    expected = magpy.func.sphere_field("B", POINTS, 1.0, (0.0, 0.0, 1.0))
+    # rounding of the libraries apart, a float32 diameter would be off by 1e-8
+    np.testing.assert_allclose(np.asarray(out), expected, rtol=1e-13)
+
+
 # torch looks for a Metal GPU on its first backward pass and warns on the
 # virtual macOS machines of CI, which have none
 @pytest.mark.filterwarnings("ignore:Skipping device Apple Paravirtual:UserWarning")

@@ -824,7 +824,9 @@ def _getBH_func(field_func, field, params, squeeze, shapes=None, kernel_rows=1):
             )
             raise TypeError(msg)
         try:
-            if not is_array_api_obj(val):
+            # NumPy scalars too, which count as arrays: below they would be
+            # taken for arrays of the other library
+            if not is_array_api_obj(val) or isinstance(val, np.generic):
                 params[key] = np.array(val, dtype=float)
         except ValueError as err:
             msg = f"Input {key} must be array-like; instead received {val!r}."
