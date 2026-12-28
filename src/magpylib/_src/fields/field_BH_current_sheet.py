@@ -8,23 +8,22 @@ import numpy as np
 from array_api_compat import device
 from scipy.constants import mu_0 as MU0
 
-from magpylib._src.array_api_utils import array_namespace, jax_padded, some, xp_promote
+from magpylib._src.array_api_utils import (
+    array_namespace,
+    cross,
+    dot,
+    jax_padded,
+    some,
+    xp_promote,
+)
 from magpylib._src.input_checks import check_field_input
 
 
-def _rotation_matrix(axis, angle, xp):
-    """Rotation matrices, shape (n, 3, 3), about the x- or z-axis by angle, shape (n,)"""
-    # Entries as SciPy's Rotation.from_euler(axis, angle).as_matrix() computes
-    # them from the quaternion, to the last bit: whether a collinear triangle
-    # counts as degenerate in current_sheet_Hfield depends on the rounding.
-    sh, ch = xp.sin(angle / 2), xp.cos(angle / 2)
-    c, s = ch * ch - sh * sh, 2 * sh * ch
-    one, zero = sh * sh + ch * ch, xp.zeros_like(angle)
-    if axis == "x":
-        rows = ((one, zero, zero), (zero, c, -s), (zero, s, c))
-    else:
-        rows = ((c, -s, zero), (s, c, zero), (zero, zero, one))
-    return xp.stack([xp.stack(row, axis=-1) for row in rows], axis=-2)
+def _norm(vectors, xp):
+    """Length of vectors, shape (n, 3), with a derivative of 0 at length 0"""
+    squared = dot(vectors, vectors)
+    zero = squared == 0
+    return xp.where(zero, 0.0, xp.sqrt(xp.where(zero, 1.0, squared)))
 
 
 def _apply(rotation, vectors, xp):
@@ -56,44 +55,27 @@ def _coordinate_transformation(vertices, xp):
         Rotation matrices of the coordinate transformation.
     """
 
-    # step 1
     # translate so that Pi1 -> (0, 0, 0)
     translation = vertices[:, 0, :]
     p2 = vertices[:, 1, :] - translation
     p3 = vertices[:, 2, :] - translation
 
-    # step 2
-    # apply two rotations so that Pi2 -> (u1, 0, 0)
+    # rotate so that Pi2 -> (u1, 0, 0) and Pi3 -> (u2, v2, 0) with v2 >= 0:
+    # the rows of the rotation are the unit vector along Pi2, the one across
+    # it in the plane, and the normal. Built from the vectors, not from angles
+    # of atan2, whose derivative is NaN when both of its arguments are 0, as
+    # for a first edge along the x-axis. Degenerate triangles get zero rows
+    # instead of NaN, and u1 = 0 or v2 = 0; their roots of 0 are taken of 1,
+    # as the infinite derivative of the root would make gradients NaN.
+    u1 = _norm(p2, xp)
+    normal = cross(p2, p3)
+    area = _norm(normal, xp)
+    e1 = p2 / xp.where(u1 == 0, 1.0, u1)[:, xp.newaxis]
+    e3 = normal / xp.where(area == 0, 1.0, area)[:, xp.newaxis]
+    e2 = cross(e3, e1)
+    rotation = xp.stack((e1, e2, e3), axis=-2)
 
-    # step 2.1: first rotation around x-axis so that Pi2 -> xy-plane
-    theta = -xp.atan2(p2[:, 2], p2[:, 1])
-
-    r21 = _rotation_matrix("x", theta, xp)
-
-    p2 = _apply(r21, p2, xp)
-    p3 = _apply(r21, p3, xp)
-
-    # step 2.2: second rotation around z-axis so that Pi2 -> x-axis
-    alpha = -xp.atan2(p2[:, 1], p2[:, 0])
-
-    r22 = _rotation_matrix("z", alpha, xp)
-
-    p2 = _apply(r22, p2, xp)
-    p3 = _apply(r22, p3, xp)
-
-    # step 3
-    # apply rotation around x-axis so that Pi3 -> (u2, v2, 0)
-    psi = -xp.atan2(p3[:, 2], p3[:, 1])
-
-    r3 = _rotation_matrix("x", psi, xp)
-
-    # can this not be done in one "xzx" rotation?
-
-    p3 = _apply(r3, p3, xp)
-
-    rotation = xp.matmul(r3, xp.matmul(r22, r21))
-
-    elementar_coordinates = xp.stack((p2[:, 0], p3[:, 0], p3[:, 1]), axis=-1)
+    elementar_coordinates = xp.stack((u1, dot(p3, e1), dot(p3, e2)), axis=-1)
 
     return (elementar_coordinates, translation, rotation)
 

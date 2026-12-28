@@ -203,6 +203,86 @@ def test_backend_jacobian_cuboid_edge_extension(point, xp):
         )
 
 
+@pytest.mark.filterwarnings("ignore:Skipping device Apple Paravirtual:UserWarning")
+@pytest.mark.parametrize(
+    "vertices",
+    [
+        [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)],  # first edge along x
+        [(0.1, 0.2, 0.3), (1.0, -0.5, 0.2), (0.0, 1.0, -0.4)],
+    ],
+)
+def test_backend_gradient_triangle_current_vertices(vertices, xp):
+    """The field of a current triangle can be differentiated with respect to
+    its vertices, also for edges along the axes."""
+    if xp.__name__ == "array_api_strict":
+        pytest.skip("array_api_strict has no automatic differentiation")
+    observer = np.array((0.3, 0.4, 0.7))
+
+    def field_sum(vertices, observer):
+        return magpy.func.triangle_current_field(
+            "H", observer, vertices, (1.0, 2.0, 0.0)
+        ).sum()
+
+    vertices = np.array(vertices)
+    if xp.__name__ == "torch":
+        verts = xp.asarray(vertices).requires_grad_()
+        (grad,) = xp.autograd.grad(field_sum(verts, xp.asarray(observer)), verts)
+    else:
+        jax = pytest.importorskip("jax")
+        grad = jax.grad(field_sum)(xp.asarray(vertices), xp.asarray(observer))
+    steps = 1e-6 * np.eye(9).reshape(9, 3, 3)
+    expected = np.reshape(
+        [
+            (field_sum(vertices + d, observer) - field_sum(vertices - d, observer))
+            / 2e-6
+            for d in steps
+        ],
+        (3, 3),
+    )
+    np.testing.assert_allclose(
+        np.asarray(grad), expected, atol=1e-8 * np.abs(expected).max()
+    )
+
+
+@pytest.mark.filterwarnings("ignore:Skipping device Apple Paravirtual:UserWarning")
+def test_backend_gradient_triangle_current_degenerate(xp):
+    """A degenerate triangle, of field 0, leaves the gradient finite with
+    respect to a parameter that it shares with another triangle."""
+    if xp.__name__ == "array_api_strict":
+        pytest.skip("array_api_strict has no automatic differentiation")
+    triangle = np.array([(0.1, 0.2, 0.3), (1.0, -0.5, 0.2), (0.0, 1.0, -0.4)])
+    collinear = np.array([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (2.0, 0.0, 0.0)])
+    observers = np.array([(0.3, 0.4, 0.7)] * 2)
+
+    def field_sum(shift, triangles, observers):
+        return magpy.func.triangle_current_field(
+            "H", observers, triangles + shift, (1.0, 2.0, 0.0)
+        ).sum()
+
+    triangles = np.stack((triangle, collinear))
+    if xp.__name__ == "torch":
+        shift = xp.zeros(3, dtype=xp.float64, requires_grad=True)
+        out = field_sum(shift, xp.asarray(triangles), xp.asarray(observers))
+        (grad,) = xp.autograd.grad(out, shift)
+    else:
+        jax = pytest.importorskip("jax")
+        grad = jax.grad(field_sum)(
+            xp.zeros(3), xp.asarray(triangles), xp.asarray(observers)
+        )
+    # the collinear triangle adds nothing
+    expected = [
+        (
+            field_sum(d, triangle[np.newaxis], observers[:1])
+            - field_sum(-d, triangle[np.newaxis], observers[:1])
+        )
+        / 2e-6
+        for d in 1e-6 * np.eye(3)
+    ]
+    np.testing.assert_allclose(
+        np.asarray(grad), expected, atol=1e-8 * np.abs(expected).max()
+    )
+
+
 JAX_INPUTS = {
     "circle_field": {"diameters": [2.0, 1.5], "currents": [1.0, 3.0]},
     "cuboid_field": {
