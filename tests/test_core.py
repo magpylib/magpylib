@@ -5,6 +5,7 @@ import numpy as np
 from magpylib._src.fields.field_BH_current_sheet import _BHJM_current_sheet
 from magpylib._src.fields.field_BH_polyline import current_polyline_Hfield
 from magpylib._src.fields.field_BH_sphere import magnet_sphere_Bfield
+from magpylib._src.fields.field_BH_triangle import triangle_Bfield
 
 
 def test_magnet_sphere_Bfield():
@@ -454,3 +455,26 @@ def test_polyline_scalar_current():
         observers, segments_start, segments_end, currents=np.array([2.5, 2.5])
     )
     np.testing.assert_array_equal(H, expected)
+
+
+def test_triangle_in_plane_large_coordinates():
+    """In the plane of a triangle of 1000 m, beside the lines of its edges,
+    the field computes without NumPy warnings, which fail the tests."""
+    rng = np.random.default_rng(1)
+    t = rng.uniform(-5, 5, 2000)
+    zero = np.zeros_like(t)
+    observers = 1e3 * np.concatenate(
+        [
+            np.stack(xyz, axis=-1)
+            for xyz in ((t, zero, zero), (zero, t, zero), (t, 1 - t, zero))
+        ]
+    )
+    observers += rng.normal(size=observers.shape) * 1e-11
+    vertices = np.tile(
+        1e3 * np.array([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]),
+        (len(observers), 1, 1),
+    )
+    B = triangle_Bfield(
+        observers, vertices, np.tile((0.1, 0.2, 1.0), (len(observers), 1))
+    )
+    assert np.isfinite(B).all()

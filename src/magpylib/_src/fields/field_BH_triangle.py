@@ -144,25 +144,30 @@ def triangle_Bfield(
     #    be used. This problem is solved in the following lines.
     mask_gen = ind > 1.0e-12
 
-    # both evaluations are computed with harmless arguments where they are
-    # not used or singular
-    arg_gen = xp.sqrt(xp.where(mask_gen, l2 + 2 * b + r2, 1.0)) + l1 + bl
-    arg_gen = arg_gen / xp.where(mask_gen, ind, 1.0)
-    integral = xp.log(xp.where(mask_gen, arg_gen, 1.0))
-    mask_corner = False
-    if some(~mask_gen):
-        # the other evaluation is singular at the two ends of an edge: the
-        # corners
-        mask_end = (r == 0) | (r == l1)
-        mask_corner = xp.any(~mask_gen & mask_end, axis=-1, keepdims=True)
-        arg_ext = xp.abs(l1 - r) / xp.where(mask_end, 1.0, r)
-        integral = xp.where(
-            mask_gen, integral, -xp.log(xp.where(mask_end, 1.0, arg_ext))
-        )
+    # In the plane of the triangle beyond an edge, at coordinates from about
+    # 1e3, arg_gen cancels to 0 or below: its logarithm and what follows are
+    # inf or NaN, which NumPy would warn about. Such rows are set to 0 below,
+    # as before the array API rewrite.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        # both evaluations are computed with harmless arguments where they are
+        # not used or singular
+        arg_gen = xp.sqrt(xp.where(mask_gen, l2 + 2 * b + r2, 1.0)) + l1 + bl
+        arg_gen = arg_gen / xp.where(mask_gen, ind, 1.0)
+        integral = xp.log(xp.where(mask_gen, arg_gen, 1.0))
+        mask_corner = False
+        if some(~mask_gen):
+            # the other evaluation is singular at the two ends of an edge: the
+            # corners
+            mask_end = (r == 0) | (r == l1)
+            mask_corner = xp.any(~mask_gen & mask_end, axis=-1, keepdims=True)
+            arg_ext = xp.abs(l1 - r) / xp.where(mask_end, 1.0, r)
+            integral = xp.where(
+                mask_gen, integral, -xp.log(xp.where(mask_end, 1.0, arg_ext))
+            )
 
-    PQR = xp.sum((integral / l1)[:, :, xp.newaxis] * L, axis=1)
-    B = sigma * (n * _solid_angle(R, r)[:, xp.newaxis] - cross(n, PQR))
-    B = B / xp.pi / 4.0
+        PQR = xp.sum((integral / l1)[:, :, xp.newaxis] * L, axis=1)
+        B = sigma * (n * _solid_angle(R, r)[:, xp.newaxis] - cross(n, PQR))
+        B = B / xp.pi / 4.0
 
     # return (0, 0, 0) at corners
     return xp.where(mask_corner | xp.isnan(B), 0.0, B)
